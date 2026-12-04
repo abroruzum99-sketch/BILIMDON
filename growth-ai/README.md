@@ -20,9 +20,9 @@ The function uses the existing `bilimdon_webhook_secret` Vault secret for its pr
 
 ## Discovery
 
-The discovery action checks public Telegram directories and indexed search results across many Uzbek audience categories. Current directory sources include TelegramSearchEngine, TeleAdda, TelegramKiosk, and TG.ME. It runs twice daily via Supabase Cron at `0 1,13 * * *` UTC (06:00 and 18:00 Tashkent).
+The discovery action checks public Telegram directories and indexed search results across many Uzbek audience categories. Current directory sources include TelegramSearchEngine, TeleAdda Uzbek-language category pages, and TelegramKiosk's Uzbekistan directory. It runs twice daily via Supabase Cron at `0 1,13 * * *` UTC (06:00 and 18:00 Tashkent).
 
-Telegram has no complete public directory. Discovery is limited to publicly indexed channels/groups and must not access private or restricted communities. The first live run discovered 53 public sources; this is an initial dataset, not exhaustive coverage.
+Telegram has no complete public directory. Discovery is limited to publicly indexed channels/groups and must not access private or restricted communities. The first expanded live run discovered 67 public sources; the directory crawl is still being expanded and is not exhaustive.
 
 ## Approval and publishing safety
 
