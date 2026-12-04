@@ -298,7 +298,7 @@ Deno.serve(async(req:Request)=>{
     if(body.action==="generate_image") return Response.json(await generateDraftImage(String(body.draft_id||"")));
     if(body.action==="create_tracking_link") return Response.json(await createTrackingLink(String(body.source_id||"")));
     if(body.action==="list_sources") {
-      const {data,error}=await db.from("growth_sources").select("id,title,public_url,topic,audience_fit_score,collaboration_score,source_status,posting_permission,member_count").order("collaboration_score",{ascending:false}).limit(Math.min(100,Math.max(1,Number(body.limit)||30)));
+      const {data,error}=await db.from("growth_sources").select("id,title,public_url,topic,audience_fit_score,collaboration_score,source_status,posting_permission,member_count,source_type,language").limit(Math.min(100,Math.max(1,Number(body.limit)||30)));
       if(error) throw error; return Response.json({ok:true,sources:data});
     }
     if(body.action==="review") {
