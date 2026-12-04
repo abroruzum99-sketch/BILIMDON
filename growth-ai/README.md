@@ -40,6 +40,8 @@ POST JSON actions:
 - `list_sources`
 - `draft` with `source_id` and `content_type`
 - `generate_image` with `draft_id`
+- `create_tracking_link` with `source_id`
+- `telegram_webhook_status`
 - `review` with `draft_id` and `decision=approve|reject`
 - `authorize_source` with `source_id`
 - `publish` with `draft_id`
