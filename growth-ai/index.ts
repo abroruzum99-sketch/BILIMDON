@@ -345,8 +345,44 @@ Deno.serve(async(req:Request)=>{
       if(!BOT||!s.username) throw new Error("Telegram bot token yoki public username mavjud emas");
       const {data:tracking}=await db.from("growth_attributions").select("invite_link").eq("source_id",s.id).limit(1).maybeSingle();
       const buttonUrl=tracking?.invite_link || "https://t.me/Bilimdon_Quiz_UZ";
-      const cleanMessage=String(d.message_text||"").split("\n").filter((line:string)=>!line.includes("t.me/")).join("\n").trim();
       const replyMarkup={inline_keyboard:[[{text:"📢 Kanalga o‘tish",url:buttonUrl}]]};
+
+      if(d.content_type==="quiz_challenge") {
+        const quizId=String(d.metadata?.quiz_question_id||"");
+        const options=Array.isArray(d.metadata?.options)?d.metadata.options:[];
+        const correctIndex=Number(d.metadata?.correct_option_index);
+        if(!quizId || options.length<2 || options.length>12 || !Number.isInteger(correctIndex) || correctIndex<0 || correctIndex>=options.length) {
+          throw new Error("Quiz Poll uchun savol metama’lumotlari to‘liq emas");
+        }
+        const {data:q,error:qError}=await quizDb.from("questions").select("question_text").eq("id",quizId).single();
+        if(qError||!q?.question_text) throw new Error("Quiz savoli bazadan topilmadi");
+        const question=String(q.question_text).trim();
+        if(question.length<1 || question.length>300) throw new Error("Telegram Quiz Poll savoli 1–300 belgidan iborat bo‘lishi kerak");
+        const pollOptions=options.map((value:string,index:number)=>({text:String.fromCharCode(65+index)+") "+String(value)}));
+        if(pollOptions.some((o:any)=>o.text.length>100 || o.text.length<2)) throw new Error("Quiz Poll javob varianti 1–100 belgi oralig‘ida bo‘lishi kerak");
+        const payload:any={
+          chat_id:"@"+s.username,
+          question,
+          options:pollOptions,
+          type:"quiz",
+          is_anonymous:true,
+          correct_option_id:correctIndex,
+          description:"🎯 Bilimingizni sinab ko‘ring!\n\n📚 Manba: Bilimdon Quiz",
+          reply_markup:replyMarkup
+        };
+        if(d.image_url) payload.media={type:"photo",media:d.image_url};
+        const r=await fetch("https://api.telegram.org/bot"+BOT+"/sendPoll",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(payload)});
+        const result=await r.json();
+        if(!r.ok||!result.ok) {
+          await db.from("growth_drafts").update({status:"failed",publication_result:result}).eq("id",id);
+          throw new Error("Telegram Quiz Poll yuborishni rad etdi: "+String(result.description||r.status));
+        }
+        await db.from("growth_drafts").update({status:"published",published_at:new Date().toISOString(),telegram_message_id:result.result.message_id,publication_result:{ok:true,chat_id:result.result.chat?.id,poll_id:result.result.poll?.id,poll_type:result.result.poll?.type,has_media:!!result.result.media_group_id||!!d.image_url,method:"sendPoll"}}).eq("id",id);
+        await db.from("growth_publications").insert({source_id:s.id,draft_id:id,target_url:s.public_url,telegram_message_id:result.result.message_id,status:"sent",sent_at:new Date().toISOString()});
+        return Response.json({ok:true,message_id:result.result.message_id,method:"sendPoll",poll_type:result.result.poll?.type,has_image:!!d.image_url,has_channel_button:true});
+      }
+
+      const cleanMessage=String(d.message_text||"").split("\n").filter((line:string)=>!line.includes("t.me/")).join("\n").trim();
       const hasImage=!!d.image_url;
       const method=hasImage?"sendPhoto":"sendMessage";
       const payload=hasImage
@@ -358,9 +394,9 @@ Deno.serve(async(req:Request)=>{
         await db.from("growth_drafts").update({status:"failed",publication_result:result}).eq("id",id);
         throw new Error("Telegram yuborish rad etdi: "+String(result.description||r.status));
       }
-      await db.from("growth_drafts").update({status:"published",published_at:new Date().toISOString(),telegram_message_id:result.result.message_id,publication_result:{ok:true,chat_id:result.result.chat?.id}}).eq("id",id);
+      await db.from("growth_drafts").update({status:"published",published_at:new Date().toISOString(),telegram_message_id:result.result.message_id,publication_result:{ok:true,chat_id:result.result.chat?.id,method}}).eq("id",id);
       await db.from("growth_publications").insert({source_id:s.id,draft_id:id,target_url:s.public_url,telegram_message_id:result.result.message_id,status:"sent",sent_at:new Date().toISOString()});
-      return Response.json({ok:true,message_id:result.result.message_id});
+      return Response.json({ok:true,message_id:result.result.message_id,method});
     }
     return Response.json({ok:false,error:"Unknown action"},{status:400});
   } catch(e) {
