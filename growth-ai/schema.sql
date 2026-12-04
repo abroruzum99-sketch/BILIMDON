@@ -93,3 +93,21 @@ alter table public.growth_runs enable row level security;
 alter table public.growth_settings enable row level security;
 revoke all on public.growth_sources,public.growth_drafts,public.growth_publications,public.growth_attributions,public.growth_runs,public.growth_settings from anon,authenticated;
 grant all on public.growth_sources,public.growth_drafts,public.growth_publications,public.growth_attributions,public.growth_runs,public.growth_settings to service_role;
+
+create table if not exists public.growth_referrals (
+  id uuid primary key default gen_random_uuid(),
+  attribution_id uuid not null references public.growth_attributions(id) on delete cascade,
+  user_hash text not null check (length(user_hash)=64),
+  event_type text not null check (event_type in ('channel_join','bot_start')),
+  created_at timestamptz not null default now(),
+  unique(attribution_id,user_hash,event_type)
+);
+create index if not exists growth_referrals_attribution_idx on public.growth_referrals(attribution_id,created_at desc);
+alter table public.growth_referrals enable row level security;
+revoke all on public.growth_referrals from anon,authenticated;
+grant all on public.growth_referrals to service_role;
+create or replace function public.increment_growth_attribution(p_attribution_id uuid)
+returns void language sql security definer set search_path=public
+as $$ update public.growth_attributions set joins_count=joins_count+1,first_seen_at=coalesce(first_seen_at,now()),last_seen_at=now() where id=p_attribution_id; $$;
+revoke all on function public.increment_growth_attribution(uuid) from public,anon,authenticated;
+grant execute on function public.increment_growth_attribution(uuid) to service_role;
