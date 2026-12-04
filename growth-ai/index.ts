@@ -6,6 +6,7 @@ const KEYS = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") ?? "{}");
 const KEY = KEYS.default ?? Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const SECRET = Deno.env.get("TELEGRAM_WEBHOOK_SECRET") ?? "";
 const BOT = Deno.env.get("TELEGRAM_BOT_TOKEN") ?? "";
+const CHANNEL_ID = Deno.env.get("CHANNEL_ID") ?? "@Bilimdon_Quiz_UZ";
 const CF_ACCOUNT = Deno.env.get("CLOUDFLARE_ACCOUNT_ID") ?? "";
 const CF_TOKEN = Deno.env.get("CLOUDFLARE_API_TOKEN") ?? "";
 const db = createClient(SUPABASE_URL, KEY);
@@ -166,6 +167,24 @@ async function makeAiCopy(source:any, contentType:string, quizBlock:string) {
     return out.slice(0,1800);
   } catch(e) { console.log("Workers AI drafting fallback",String(e).slice(0,180)); return null; }
 }
+async function createTrackingLink(sourceId:string) {
+  if(!BOT) throw new Error("Telegram bot token is not configured");
+  const {data:s,error}=await db.from("growth_sources").select("id,title,username,public_url").eq("id",sourceId).single();
+  if(error||!s) throw new Error("Manba topilmadi");
+  const label=("Growth "+String(s.username||s.title||"source")).slice(0,32);
+  const response=await fetch("https://api.telegram.org/bot"+BOT+"/createChatInviteLink",{
+    method:"POST",headers:{"content-type":"application/json"},
+    body:JSON.stringify({chat_id:CHANNEL_ID,name:label})
+  });
+  const payload=await response.json().catch(()=>null);
+  if(!response.ok||!payload?.ok||!payload?.result?.invite_link) throw new Error("Telegram invite link yaratolmadi: "+String(payload?.description||response.status));
+  const invite=payload.result.invite_link;
+  const {data:row,error:insertError}=await db.from("growth_attributions").insert({
+    source_id:sourceId,invite_link:invite,invite_name:label,metadata:{source_url:s.public_url,channel_id:CHANNEL_ID,tracking_type:"telegram_chat_member_invite"}
+  }).select("id,invite_link,invite_name").single();
+  if(insertError) throw insertError;
+  return {ok:true,attribution_id:row.id,invite_link:row.invite_link,invite_name:row.invite_name,tracking:"channel_join"};
+}
 async function generateDraftImage(draftId:string) {
   if(!CF_ACCOUNT||!CF_TOKEN) throw new Error("Cloudflare Workers AI credentials are not configured");
   const since=new Date(Date.now()-24*60*60*1000).toISOString();
@@ -270,6 +289,7 @@ Deno.serve(async(req:Request)=>{
     if(body.action==="discover") return Response.json(await discover());
     if(body.action==="draft") return Response.json(await draft(String(body.source_id||""),String(body.content_type||"promo")));
     if(body.action==="generate_image") return Response.json(await generateDraftImage(String(body.draft_id||"")));
+    if(body.action==="create_tracking_link") return Response.json(await createTrackingLink(String(body.source_id||"")));
     if(body.action==="list_sources") {
       const {data,error}=await db.from("growth_sources").select("id,title,public_url,topic,audience_fit_score,collaboration_score,source_status,posting_permission,member_count").order("collaboration_score",{ascending:false}).limit(Math.min(100,Math.max(1,Number(body.limit)||30)));
       if(error) throw error; return Response.json({ok:true,sources:data});
