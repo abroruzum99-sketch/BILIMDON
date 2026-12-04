@@ -172,10 +172,11 @@ async function discover() {
 async function makeAiCopy(source:any, contentType:string, quizBlock:string) {
   if(!CF_ACCOUNT || !CF_TOKEN) return null;
   const system = "Siz BILIMDON GROWTH AI uchun o‘zbek SMM muharririsiz. Faqat o‘zbek lotin yozuvida bitta qisqa jumla yozing. Faqat umumiy taklif va viktorinaga chaqiriq bo‘lsin. Hech qanday statistika, sana, musobaqa, jamoa, mashhur shaxs, fakt yoki tekshirilmagan ma’lumot kiritmang. Hamkorlik mavjud deb da’vo qilmang, admin ruxsatini so‘rang. Spam ohangidan qoching. Faqat tayyor postni qaytaring.";
-  const task = contentType==="partnership" ? "Admin uchun shaxsiy hamkorlik taklifi yozing va ruxsat so‘rang."
-    : contentType==="quiz_challenge" ? "Auditoriya uchun mini-viktorina postini yozing; savol va variantlarni o‘zgartirmang, javobni oshkor qilmang."
-    : "Manba auditoriyasiga mos tabiiy tanishtiruv posti yozing.";
-  const prompt = [task,"Manba: "+source.title,"Mavzu: "+(source.topic||"umumiy"),"Tavsif: "+(source.description||"yo‘q"),"Asosiy havola: https://t.me/Bilimdon_Quiz_UZ","Matn 250-450 belgi, 2-4 qisqa gap. Faqat umumiy chaqiriq, hech qanday fakt yoki statistika yo‘q."].join("\n");
+  const task = contentType==="partnership"
+    ? "Admin uchun barcha kanallar va guruhlarga bir xil yuboriladigan qisqa hamkorlik taklifi yozing; auditoriya hajmi va mavzusini tilga olmang, ruxsat so‘rang."
+    : contentType==="quiz_challenge" ? "Barcha kanallar va guruhlar uchun bir xil mini-viktorina chaqirig‘i yozing."
+    : "Barcha kanallar va guruhlar uchun bir xil universal Bilimdon Quiz tanishtiruv posti yozing.";
+  const prompt = [task,"Hech qanday kanal yoki guruh nomi, mavzusi, auditoriya hajmi yoki tavsifiga moslashtirmang.","Asosiy havola: https://t.me/Bilimdon_Quiz_UZ","Matn 2-4 qisqa gap. Faqat umumiy chaqiriq, hech qanday fakt yoki statistika yo‘q."].join("\n");
   try {
     const r = await fetch("https://api.cloudflare.com/client/v4/accounts/"+CF_ACCOUNT+"/ai/run/@cf/meta/llama-3.1-8b-instruct", {
       method:"POST", headers:{"authorization":"Bearer "+CF_TOKEN,"content-type":"application/json"},
@@ -248,48 +249,23 @@ async function draft(sourceId:string, contentType:string) {
     const used=new Set((recent||[]).map((r:any)=>r.metadata && r.metadata.quiz_question_id).filter(Boolean));
     const {data:questions,error:qError}=await quizDb.from("questions").select("id,category,question_text,options,correct_option_index").eq("is_active",true).limit(150);
     if(qError) throw qError;
-    const categoryMap:Record<string,string[]> = {
-      "sport":["Sport"],
-      "fan va ilm-fan":["Fan va texnika"],
-      "texnologiya":["Fan va texnika"],
-      "ta’lim va talabalar":["Umumiy bilimlar","Tarix","Geografiya"],
-      "kino va musiqa":["Adabiyot","Umumiy bilimlar"],
-      "kitob va adabiyot":["Adabiyot"],
-      "yangiliklar":["Umumiy bilimlar","Geografiya","Tarix"],
-      "biznes va savdo":["Umumiy bilimlar","Mantiqiy savollar"],
-      "avtomobil":["Fan va texnika"],
-      "umumiy auditoriya":["Umumiy bilimlar","Mantiqiy savollar"]
-    };
-    const allowed=categoryMap[topic]||[];
-    let pool=(questions||[]).filter((q:any)=>!used.has(q.id)&&Array.isArray(q.options)&&q.options.length>=2&&(!allowed.length||allowed.includes(q.category)));
-    if(!pool.length) pool=(questions||[]).filter((q:any)=>!used.has(q.id)&&Array.isArray(q.options)&&q.options.length>=2);
+    // Kanal/guruh mavzusidan qat’i nazar, barcha manbalar uchun umumiy savollar havzasi.
+    const pool=(questions||[]).filter((q:any)=>!used.has(q.id)&&Array.isArray(q.options)&&q.options.length>=2);
     if(pool.length) {
       quiz=pool[Math.floor(Math.random()*pool.length)];
       quizBlock="🧠 Savol: "+quiz.question_text+"\n"+quiz.options.map((o:string,i:number)=>String.fromCharCode(65+i)+") "+o).join("\n")+"\n\nJavobingizni izohlarda yozing!";
     }
   }
-  const topicPromo:Record<string,string> = {
-    "sport":"⚽ Sport va futbolga oid savollarni yoqtirasizmi? Bilimingizni Bilimdon Quiz’da sinab ko‘ring!",
-    "kino va musiqa":"🎬 Kino, musiqa va madaniyatga oid bilimlaringizni qiziqarli savollar bilan sinab ko‘ring!",
-    "ta’lim va talabalar":"🎓 O‘rganishni va bilimingizni tekshirishni yoqtirasizmi? Bilimdon Quiz’ga qo‘shiling!",
-    "texnologiya":"💡 Texnologiya va ilm-fanga qiziqasizmi? Bilimdon Quiz’da bilimingizni sinab ko‘ring!",
-    "fan va ilm-fan":"🔬 Fan va qiziqarli faktlarga qiziqasizmi? Bilimdon Quiz’da o‘zingizni sinab ko‘ring!",
-    "yangiliklar":"🧠 Yangiliklardan tashqari bilimingizni ham sinab ko‘ring — Bilimdon Quiz’ga qo‘shiling!",
-    "biznes va savdo":"💼 Kundalik bilim va mantiqiy savollarni yoqtirasizmi? Bilimdon Quiz’da qatnashing!",
-    "avtomobil":"🚘 Avtomobil va umumiy bilimga oid savollar bilan fikringizni charxlang!",
-    "ko‘ngilochar":"😄 Qiziqarli savollar va mini-viktorinalarda qatnashib ko‘ring!",
-    "umumiy auditoriya":"🎯 Bilimingizni qiziqarli savollar orqali sinab ko‘ring!"
-  };
   const fallback=contentType==="quiz_challenge" && quiz
     ? quizBlock+"\n\n👉 Yana shunday savollar: https://t.me/Bilimdon_Quiz_UZ"
     : contentType==="partnership"
-    ? "Assalomu alaykum! "+s.title+" auditoriyasi uchun Bilimdon Quiz bilan kichik hamkorlik taklifimiz bor. Obunachilaringizga mos maxsus savol yoki mini-viktorina tayyorlashimiz mumkin. Bunday taklifni ko‘rib chiqishga tayyormisiz?\nhttps://t.me/Bilimdon_Quiz_UZ"
-    : String(topicPromo[topic]||topicPromo["umumiy auditoriya"])+"\n\n👉 https://t.me/Bilimdon_Quiz_UZ";
+    ? "Assalomu alaykum! Bilimdon Quiz bilan hamkorlik taklifimiz bor. Kanalingiz yoki guruhingizda bitta universal viktorina postini joylashtirishga ruxsat bera olasizmi? Qiziqsangiz, batafsil ma’lumot yuboramiz.\nhttps://t.me/Bilimdon_Quiz_UZ"
+    : "🎯 Bilimingizni qiziqarli savollar orqali sinab ko‘ring! Bilimdon Quiz’da qatnashing va yangi savollarni kashf eting.\n\n👉 https://t.me/Bilimdon_Quiz_UZ";
   const aiText=contentType==="quiz_challenge"?null:await makeAiCopy(s,contentType,"");
   const message=aiText||fallback;
   const {data,error:insertError}=await db.from("growth_drafts").insert({
     source_id:sourceId,content_type:contentType,message_text:message,
-    image_prompt:quiz && quiz.category==="Sport" ? "A cinematic football stadium at dusk with a single football on a pristine green pitch, subtle stadium lights, realistic editorial sports photography, energetic but uncluttered." : quiz && quiz.category==="Adabiyot" ? "An elegant open Uzbek literature book on a wooden desk, warm reading light, subtle Central Asian decorative details, refined editorial photography." : "A clean modern editorial illustration related to "+topic+" and general knowledge, attractive and uncluttered.",
+    image_prompt:"A universal, visually engaging no-text image for an Uzbek-language general knowledge quiz brand, abstract knowledge and curiosity theme, clean composition, no words, no letters, no numbers, no logos.",
     rationale:aiText?"Cloudflare Workers AI matnni auditoriyaga moslashtirdi; nashrdan oldin inson tasdig‘i shart.":"AI mavjud bo‘lmagani yoki javob bermagani uchun xavfsiz shablon ishlatildi; inson tasdig‘i shart.",
     metadata:{quiz_question_id:quiz?quiz.id:null,correct_option_index:quiz?quiz.correct_option_index:null,options:quiz?quiz.options:null,category:quiz?quiz.category:null,ai_used:!!aiText,source_topic:topic}
   }).select("id,status,message_text,rationale,metadata").single();
