@@ -14,10 +14,12 @@ const quizDb = createClient(SUPABASE_URL, KEY).schema("bilimdon");
 
 const DIRECTORIES = [
   "https://telegramsearchengine.com/directory/uzbekistan",
+  "https://telegramkiosk.com/uz/country/uzbekistan/",
   "https://www.teleadda.com/language/uzbek",
-  "https://www.teleadda.com/country/uzbekistan",
-  "https://telegramkiosk.com/en/language/uzbek/news/",
-  "https://tg.me/top/uz"
+  "https://www.teleadda.com/language/uzbek/news",
+  "https://www.teleadda.com/language/uzbek/sports",
+  "https://www.teleadda.com/language/uzbek/technology",
+  "https://www.teleadda.com/language/uzbek/business"
 ];
 const SEARCHES = [
   'site:t.me/s/ o‘zbek yangiliklar',
@@ -28,12 +30,8 @@ const SEARCHES = [
   'site:t.me/s/ biznes savdo tadbirkorlik',
   'site:t.me/s/ Toshkent Samarqand Buxoro guruh',
   'site:t.me/s/ hazil kulgu memlar',
-  'site:t.me/s/ ayollar yoshlar jamiyati',
-  'site:t.me/s/ sayohat turizm kitob adabiyot',
-  'site:t.me/s/ avtomobil mashina bozor',
-  'site:t.me/s/ oshxona retsept taom',
-  'site:t.me/s/ ish vakansiya e’lonlar',
-  'site:t.me/s/ uzbekistan uzbek o‘zbek'
+  'site:t.me/s/ sayohat kitob adabiyot',
+  'site:t.me/s/ ish vakansiya oziq ovqat'
 ];
 
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]!));
@@ -85,20 +83,41 @@ function scoreUzbek(text:string) {
 async function discover() {
   const run = await db.from("growth_runs").insert({run_type:"discovery",status:"running",query_summary:"Uzbek-language public Telegram sources across all topics"}).select("id").single();
   if(run.error) throw run.error;
-  const seen = new Map<string,{username:string;title:string;description:string;query:string}>();
+  const seen = new Map<string,{username:string;title:string;description:string;query:string;member_count:number|null;source_type:string}>();
   for (const directory of DIRECTORIES) {
     try {
-      const html = await fetchText(directory,12000);
-      const links = html.match(/https?:\/\/(?:www\.)?t\.me\/(?:s\/)?[A-Za-z0-9_]{5,32}/gi) ?? [];
-      for (const link of links) {
+      const html = await fetchText(directory,6000);
+      const anchors = html.match(/<a\b[^>]*>[\s\S]*?<\/a>/gi) ?? [];
+      for (const anchor of anchors) {
+        const hrefMatch=anchor.match(/href=["']([^"']+)["']/i);
+        if(!hrefMatch) continue;
+        const target=telegramTarget(hrefMatch[1]);
+        if(!target) continue;
+        const label=clean(anchor.replace(/^[\s\S]*?>/,"").replace(/<\/a>$/i,""));
+        const pos=html.indexOf(anchor);
+        const context=clean(html.slice(Math.max(0,pos-700),Math.min(html.length,pos+1100)));
+        const countMatch=context.match(/([0-9][0-9,.]*)\s*([KMB])?\s*(subscribers|members)/i);
+        let memberCount:number|null=null;
+        if(countMatch) {
+          const n=Number(countMatch[1].replace(/[,.]/g,""));
+          const unit=(countMatch[2]||"").toUpperCase();
+          memberCount=Math.round(n*(unit==="K"?1000:unit==="M"?1000000:unit==="B"?1000000000:1));
+        }
+        const sourceType=countMatch&&/members/i.test(countMatch[3])?"group":countMatch?"channel":"unknown";
+        const title=label && !/^(join|join on telegram|telegram)$/i.test(label) ? label : "";
+        const old=seen.get(target.username);
+        if(!old || (!old.title&&title)) seen.set(target.username,{...target,title:title||old?.title||"",description:context.slice(0,900),query:directory,member_count:memberCount??old?.member_count??null,source_type:sourceType!=="unknown"?sourceType:(old?.source_type||"unknown")});
+      }
+      const rawLinks=html.match(/https?:\/\/(?:www\.)?t\.me\/(?:s\/)?[A-Za-z0-9_]{5,32}/gi) ?? [];
+      for(const link of rawLinks) {
         const target=telegramTarget(link);
-        if(target && !seen.has(target.username)) seen.set(target.username,{...target,title:"",description:"",query:directory});
+        if(target&&!seen.has(target.username)) seen.set(target.username,{...target,title:"",description:"",query:directory,member_count:null,source_type:"unknown"});
       }
     } catch(e) { console.log("Directory failed",directory,String(e).slice(0,100)); }
   }
   for (const query of SEARCHES) {
     try {
-      const html = await fetchText("https://html.duckduckgo.com/html/?q="+encodeURIComponent(query));
+      const html = await fetchText("https://html.duckduckgo.com/html/?q="+encodeURIComponent(query),5000);
       const anchors = html.match(/<a\b[^>]*>[\s\S]*?<\/a>/gi) ?? [];
       for (const anchor of anchors) {
         const hrefMatch = anchor.match(/href=["']([^"']+)["']/i);
@@ -106,33 +125,38 @@ async function discover() {
         let href=hrefMatch[1];
         try { const x=new URL(href, "https://duckduckgo.com"); href=x.searchParams.get("uddg")?decodeURIComponent(x.searchParams.get("uddg")!):href; } catch {}
         const target=telegramTarget(href);
-        if(target && !seen.has(target.username)) seen.set(target.username,{...target,title:clean(anchor.replace(/^[\s\S]*?>/,"").replace(/<\/a>$/i,"")),description:"",query});
+        if(target && !seen.has(target.username)) seen.set(target.username,{...target,title:clean(anchor.replace(/^[\s\S]*?>/,"").replace(/<\/a>$/i,"")),description:"",query,member_count:null,source_type:"unknown"});
       }
     } catch(e) { console.log("Search failed",query,String(e).slice(0,100)); }
   }
   let accepted=0;
-  const candidates=[...seen.values()].slice(0,80);
-  for(let offset=0;offset<candidates.length;offset+=10) {
-    const batch=candidates.slice(offset,offset+10);
-    const records=await Promise.all(batch.map(async item=>{
-      let title=item.title,description="";
-      try {
-        const page=await fetchText("https://t.me/s/"+item.username,8000);
-        const titleMatch=page.match(/<meta property="og:title" content="([^"]*)"/i);
-        const descMatch=page.match(/<meta property="og:description" content="([^"]*)"/i);
-        if(titleMatch) title=clean(titleMatch[1])||title;
-        if(descMatch) description=clean(descMatch[1]);
-      } catch {}
+  const candidates=[...seen.values()].slice(0,150);
+  for(let offset=0;offset<candidates.length;offset+=20) {
+    const batch=candidates.slice(offset,offset+20);
+    const records=await Promise.all(batch.map(async (item,batchIndex)=>{
+      let title=item.title,description=item.description||"";
+      if(!title || title.length<3) {
+        if(offset+batchIndex<20) {
+          try {
+            const page=await fetchText("https://t.me/s/"+item.username,6000);
+            const titleMatch=page.match(/<meta property="og:title" content="([^"]*)"/i);
+            const descMatch=page.match(/<meta property="og:description" content="([^"]*)"/i);
+            if(titleMatch) title=clean(titleMatch[1])||title;
+            if(descMatch) description=clean(descMatch[1])||description;
+          } catch {}
+        }
+        if(!title || title.length<3) title=item.username;
+      }
       if(!title || title==="Telegram") title=item.username;
       const combined=title+" "+description+" "+item.query;
       const fit=scoreUzbek(combined);
       const memberMatch=description.match(/([0-9][0-9,.]*)\\s*([KMB])?\\s*(subscribers|members)/i);
       let memberCount:number|null=null;
       if(memberMatch) { const n=Number(memberMatch[1].replace(/[,.]/g,"")); const unit=(memberMatch[2]||"").toUpperCase(); memberCount=Math.round(n*(unit==="K"?1000:unit==="M"?1000000:unit==="B"?1000000000:1)); }
-      const sourceType=memberMatch && /members/i.test(memberMatch[3])?"group":memberMatch?"channel":"unknown";
+      const sourceType=item.source_type!=="unknown"?item.source_type:(memberMatch && /members/i.test(memberMatch[3])?"group":memberMatch?"channel":"unknown");
       return {
         source_type:sourceType,title:title.slice(0,240),public_url:"https://t.me/"+item.username,
-        username:item.username,language:fit>=44?"uz":"unknown",topic:topicOf(title+" "+description),description:description.slice(0,1200),member_count:memberCount,
+        username:item.username,language:fit>=44?"uz":"unknown",topic:topicOf(title+" "+description),description:description.slice(0,1200),member_count:item.member_count??memberCount,
         audience_fit_score:fit,collaboration_score:Math.min(95,fit*0.65+18),
         discovery_method:"public_telegram_directories_and_search",source_status:fit>=44?"review_needed":"discovered",
         posting_permission:"unknown",last_checked_at:new Date().toISOString(),
@@ -142,7 +166,7 @@ async function discover() {
     const {error}=await db.from("growth_sources").upsert(records,{onConflict:"public_url"});
     if(!error) accepted+=records.length; else console.error("Source batch save failed",error.message);
   }
-  await db.from("growth_runs").update({status:"completed",found_count:seen.size,accepted_count:accepted,rejected_count:seen.size-accepted,finished_at:new Date().toISOString(),report:{searches:SEARCHES.length,method:"Telegram public directories plus indexed search",limitations:"Not a complete Telegram directory; public indexed sources only."}}).eq("id",run.data.id);
+  await db.from("growth_runs").update({status:"completed",found_count:seen.size,accepted_count:accepted,rejected_count:seen.size-accepted,finished_at:new Date().toISOString(),report:{searches:SEARCHES.length,method:"Telegram public directories, category pages and indexed search",limitations:"Not a complete Telegram directory; public indexed sources only."}}).eq("id",run.data.id);
   return {ok:true,searches:SEARCHES.length,found:seen.size,saved:accepted,scope:"all topics",note:"Public indexed sources only; Telegram has no complete public directory."};
 }
 async function makeAiCopy(source:any, contentType:string, quizBlock:string) {
