@@ -278,6 +278,13 @@ Deno.serve(async(req:Request)=>{
   try {
     const body=await req.json().catch(()=>({}));
     if(body.action==="health") return Response.json({ok:true,service:"bilimdon-growth-ai",publishing_default:"approval_required"});
+    if(body.action==="telegram_webhook_status") {
+      if(!BOT) throw new Error("Telegram bot token is not configured");
+      const r=await fetch("https://api.telegram.org/bot"+BOT+"/getWebhookInfo");
+      const j=await r.json();
+      if(!r.ok||!j.ok) throw new Error("getWebhookInfo failed");
+      return Response.json({ok:true,webhook_configured:!!j.result.url,allowed_updates:j.result.allowed_updates||[],pending_update_count:j.result.pending_update_count||0});
+    }
     if(body.action==="probe") {
       const checks = await Promise.all(DIRECTORIES.map(async u => {
         try { const r=await fetch(u,{headers:{"user-agent":"Mozilla/5.0","accept":"text/html"},signal:AbortSignal.timeout(10000)}); const t=await r.text(); const links=t.match(/https?:\/\/(?:www\.)?t\.me\/(?:s\/)?[A-Za-z0-9_]{5,32}/gi)||[]; return {url:u,status:r.status,bytes:t.length,telegramLinks:links.length,samples:links.slice(0,8).map(v=>({v,target:telegramTarget(v)})),preview:t.slice(0,120).replace(/\s+/g," ")}; }
