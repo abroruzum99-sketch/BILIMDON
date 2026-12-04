@@ -29,7 +29,7 @@ Telegram has no complete public directory. Discovery is limited to publicly inde
 - Every draft starts as `pending_approval`.
 - Publishing is blocked unless the draft is explicitly approved AND the source is marked `authorized` with `posting_permission='authorized'`.
 - A source must only be marked authorized after the owner confirms the bot has been admitted and the channel/group rules permit posting.
-- The service never mass-DMs admins or posts unsolicited content.
+- The service never mass-DMs admins or posts unsolicited content. Source-specific Telegram invite links are generated for the Bilimdon channel; the quiz webhook receives `chat_member` updates and records hashed user identifiers, counting each source/user join once.
 - The existing Bilimdon Quiz schedule and 15-question channel posts are not modified by this service.
 
 ## Actions
